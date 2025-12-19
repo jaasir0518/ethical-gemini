@@ -1,4 +1,4 @@
-// lib/elevenlabs.ts
+  // lib/elevenlabs.ts
 import { ElevenLabsClient, play } from '@elevenlabs/elevenlabs-js';
 
 export const elevenlabs = new ElevenLabsClient({

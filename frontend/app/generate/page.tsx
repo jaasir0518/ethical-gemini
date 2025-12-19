@@ -25,6 +25,7 @@ export default function Generate() {
   const [generatingAudio, setGeneratingAudio] = useState(false)
   const [error, setError] = useState('')
   const [user, setUser] = useState<any>(null)
+  const [duration, setDuration] = useState(60)
 
   useEffect(() => {
     loadTwins()
@@ -63,8 +64,18 @@ export default function Generate() {
       return
     }
 
+    if (prompt.trim().length < 10) {
+      setError('Prompt must be at least 10 characters long')
+      return
+    }
+
     if (!selectedTwin) {
       setError('Please select a twin')
+      return
+    }
+
+    if (duration < 30 || duration > 300) {
+      setError('Duration must be between 30 and 300 seconds')
       return
     }
 
@@ -78,12 +89,18 @@ export default function Generate() {
         body: JSON.stringify({
           twin_id: selectedTwin,
           prompt,
+          duration,
         }),
       })
 
       const data = await res.json()
 
       if (res.ok && data.script) {
+        // Validate script is not empty and is English
+        if (!data.script.trim()) {
+          setError('Generated script is empty. Please try again.')
+          return
+        }
         setScript(data.script)
       } else {
         setError(data.error || 'Failed to generate script')
@@ -107,6 +124,11 @@ export default function Generate() {
       return
     }
 
+    if (duration < 30 || duration > 300) {
+      setError('Duration must be between 30 and 300 seconds')
+      return
+    }
+
     setGeneratingAudio(true)
     setError('')
 
@@ -117,6 +139,7 @@ export default function Generate() {
         body: JSON.stringify({
           twin_id: selectedTwin,
           script,
+          duration,
         }),
       })
 
@@ -132,6 +155,10 @@ export default function Generate() {
       const data = await res.json()
 
       if (res.ok && data.audio_url) {
+        if (!data.audio_url.trim()) {
+          setError('Generated audio URL is empty')
+          return
+        }
         setAudioUrl(data.audio_url)
       } else {
         setError(data.error || 'Audio generation failed')
@@ -198,6 +225,30 @@ export default function Generate() {
                 No voice twins available. <Link href="/onboarding" className="text-blue-500 hover:underline">Create one first</Link>
               </p>
             )}
+          </div>
+
+          {/* Duration Selection */}
+          <div className="mb-8">
+            <label className="block text-sm font-semibold text-gray-700 mb-2">
+              Voice Duration (seconds)
+            </label>
+            <div className="flex items-center gap-4">
+              <input
+                type="range"
+                min="30"
+                max="300"
+                step="10"
+                value={duration}
+                onChange={(e) => setDuration(parseInt(e.target.value))}
+                className="flex-1 h-2 bg-gray-300 rounded-lg appearance-none cursor-pointer"
+              />
+              <div className="bg-blue-100 text-blue-800 px-4 py-2 rounded-lg font-semibold min-w-fit">
+                {Math.floor(duration / 60)}:{String(duration % 60).padStart(2, '0')}
+              </div>
+            </div>
+            <p className="text-sm text-gray-500 mt-2">
+              Set how long the generated voice should be (30 seconds to 5 minutes)
+            </p>
           </div>
 
           {/* Prompt Input */}

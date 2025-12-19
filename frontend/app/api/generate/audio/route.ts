@@ -5,13 +5,29 @@ import crypto from 'crypto'
 
 export async function POST(req: NextRequest) {
   try {
-    const { twin_id, script } = await req.json()
+    const { twin_id, script, duration = 60 } = await req.json()
 
     console.log(`🎵 Generating audio for twin ${twin_id}`)
 
     if (!twin_id || !script) {
       return NextResponse.json(
         { error: 'Missing twin_id or script' },
+        { status: 400 }
+      )
+    }
+
+    // Validate duration
+    if (typeof duration !== 'number' || duration < 30 || duration > 300) {
+      return NextResponse.json(
+        { error: 'Duration must be a number between 30 and 300 seconds' },
+        { status: 400 }
+      )
+    }
+
+    // Validate script is not empty
+    if (!script.trim()) {
+      return NextResponse.json(
+        { error: 'Script cannot be empty' },
         { status: 400 }
       )
     }
@@ -47,6 +63,7 @@ export async function POST(req: NextRequest) {
         referenceUrl: twin.reference_audio_url,
         twinId: twin_id,
         language: 'en-us',
+        duration,
       })
     } catch (openvoiceError: any) {
       console.error('❌ OpenVoice error:', openvoiceError.message)

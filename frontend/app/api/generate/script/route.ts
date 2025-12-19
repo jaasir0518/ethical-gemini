@@ -5,9 +5,9 @@ import { supabaseServer } from '@/lib/supabase-server'
 
 export async function POST(req: NextRequest) {
   try {
-    const { twin_id, prompt, policy } = await req.json()
+    const { twin_id, prompt, policy, duration = 60 } = await req.json()
 
-    console.log('📝 Generating script for twin:', twin_id)
+    console.log('📝 Generating script for twin:', twin_id, 'Duration:', duration, 'seconds')
 
     // Validate inputs
     if (!twin_id || !prompt) {
@@ -50,12 +50,26 @@ export async function POST(req: NextRequest) {
 
     console.log('🤖 Generating script with policy:', twinPolicy)
     
+    // Validate duration is within acceptable range
+    if (duration < 30 || duration > 300) {
+      return NextResponse.json(
+        { error: 'Duration must be between 30 and 300 seconds' },
+        { status: 400 }
+      )
+    }
+
+    // Calculate approximate word count needed based on duration
+    // Average speaking rate: 130-150 words per minute
+    const wordsPerMinute = 140
+    const targetWords = Math.ceil((duration / 60) * wordsPerMinute)
+    const durationPrompt = `Generate a script that is approximately ${targetWords} words long (for about ${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')} minutes of speaking time). `
+    
     // Generate script with fallback chain: OpenAI -> Gemini -> Mock
     let script: string
     
     // Try OpenAI first
     try {
-      script = await generateScriptWithOpenAI(prompt, twinPolicy)
+      script = await generateScriptWithOpenAI(durationPrompt + prompt, twinPolicy)
       console.log('✅ Generated script with OpenAI:', script.substring(0, 100))
     } catch (openaiError: any) {
       console.error('❌ OpenAI error:', openaiError.message)
@@ -63,19 +77,28 @@ export async function POST(req: NextRequest) {
       
       // Try Gemini as secondary fallback
       try {
-        script = await generateScriptWithGemini(prompt, twinPolicy)
+        script = await generateScriptWithGemini(durationPrompt + prompt, twinPolicy)
         console.log('✅ Generated script with Gemini:', script.substring(0, 100))
       } catch (geminiError: any) {
         console.error('❌ Gemini error:', geminiError.message)
         console.log('⚠️ Falling back to mock script generation...')
         
         // Final fallback to mock script
-        script = generateMockScript(prompt)
+        script = generateMockScript(prompt, targetWords)
         console.log('🎭 Generated mock script:', script.substring(0, 100))
       }
     }
     
     console.log('✅ Generated script:', script.substring(0, 100))
+
+    // CRITICAL: Clean script to ensure pure English text for TTS
+    // Remove any special unicode characters, keep only ASCII
+    script = script
+      .replace(/[^\w\s\.\,\!\?\-\:\;\'\"\n]/g, '')  // Remove special chars
+      .replace(/\s+/g, ' ')  // Normalize whitespace
+      .trim()
+    
+    console.log('✅ Cleaned script:', script.substring(0, 100))
 
     // Post-process: check for policy violations
     const safetyCheck = await checkPolicyCompliance(script, twinPolicy)
@@ -110,8 +133,8 @@ export async function POST(req: NextRequest) {
 /**
  * Generate a mock script as fallback when OpenAI fails
  */
-function generateMockScript(prompt: string): string {
-  const templates = [
+function generateMockScript(prompt: string, targetWords: number = 140): string {
+  const baseTemplates = [
     `Welcome! Thanks for using our voice cloning service. Based on your request about "${prompt}", here's what I'd like to share with you today.`,
     `Hello there! I'm excited to tell you about "${prompt}". Let me break this down for you in a simple and clear way.`,
     `Hi everyone! Today I want to discuss "${prompt}". This is an important topic that affects many of us.`,
@@ -119,8 +142,40 @@ function generateMockScript(prompt: string): string {
     `Welcome back! Today's topic is "${prompt}". I think you'll find this really interesting and valuable.`,
   ]
   
-  const randomTemplate = templates[Math.floor(Math.random() * templates.length)]
-  return randomTemplate
+  const expansionPoints = [
+    `This is an important topic that deserves our attention. Let me break this down for you in a simple and clear way so you can understand the key points. I believe this information will be valuable and helpful for you.`,
+    `This topic is quite interesting and has many aspects worth exploring. I want to make sure you understand all the important details. There are several key points I'd like to highlight for you.`,
+    `I think it's crucial to understand the various perspectives on this subject. Let me provide you with some useful information and insights. I hope this helps you gain a better understanding of the topic.`,
+    `This subject has been on my mind for quite some time. I believe there are several important aspects we should consider. Understanding this topic can really make a difference in your life.`,
+    `There are many fascinating aspects to explore here. I want to make sure you get the most out of this discussion. Let me share what I've learned about this subject.`,
+  ]
+  
+  const closingPoints = [
+    `I could continue discussing various aspects of "${prompt}" in more detail. There are many nuances and considerations to explore further. This is a topic that deserves thorough examination and discussion. Thank you for your attention.`,
+    `There's much more to explore about "${prompt}", but I hope this gives you a good foundation. Remember that this is a complex subject with many layers. I encourage you to think deeply about what we've discussed today.`,
+    `As you can see, "${prompt}" is a multifaceted topic with many important considerations. I'm confident this information will be helpful to you. Feel free to reach out if you have any questions or need further clarification.`,
+    `I'm confident this information will be helpful to you in understanding "${prompt}" better. This is just the beginning of what you can learn about this fascinating subject. I hope you found this discussion valuable and informative.`,
+    `Thank you for taking the time to learn about "${prompt}" with me today. This is a topic that continues to evolve and develop. I encourage you to stay curious and keep learning more about this important subject.`,
+  ]
+  
+  const randomBase = baseTemplates[Math.floor(Math.random() * baseTemplates.length)]
+  const randomExpansion = expansionPoints[Math.floor(Math.random() * expansionPoints.length)]
+  const randomClosing = closingPoints[Math.floor(Math.random() * closingPoints.length)]
+  
+  let script = randomBase + ' ' + randomExpansion + ' ' + randomClosing
+  const wordCount = script.split(/\s+/).length
+  
+  // If still not enough words, repeat the expansion
+  if (wordCount < targetWords) {
+    const repetitionsNeeded = Math.ceil(targetWords / wordCount)
+    let extendedScript = script
+    for (let i = 1; i < repetitionsNeeded; i++) {
+      extendedScript += ' ' + randomExpansion
+    }
+    script = extendedScript
+  }
+  
+  return script
 }
 
 /**

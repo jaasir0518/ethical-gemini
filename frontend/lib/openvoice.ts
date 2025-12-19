@@ -4,10 +4,24 @@ export async function openvoiceTTS(params: {
   referenceUrl: string;
   twinId?: string;
   language?: string;
+  duration?: number;
 }): Promise<Buffer> {
   const baseUrl = process.env.OPENVOICE_URL || 'http://localhost:7000';
   
   try {
+    // Validate inputs
+    if (!params.script || !params.script.trim()) {
+      throw new Error('Script cannot be empty');
+    }
+
+    if (!params.referenceUrl) {
+      throw new Error('Reference URL is required');
+    }
+
+    if (params.duration && (params.duration < 30 || params.duration > 300)) {
+      throw new Error('Duration must be between 30 and 300 seconds');
+    }
+
     // 1. Download reference from Supabase
     console.log('🎤 Downloading reference audio from:', params.referenceUrl);
     const refRes = await fetch(params.referenceUrl);
@@ -15,6 +29,10 @@ export async function openvoiceTTS(params: {
     
     const refArrayBuffer = await refRes.arrayBuffer();
     
+    if (refArrayBuffer.byteLength === 0) {
+      throw new Error('Reference audio is empty');
+    }
+
     // Detect audio format from content-type or URL
     const contentType = refRes.headers.get('content-type') || 'audio/webm';
     let filename = 'reference.wav';
@@ -43,18 +61,27 @@ export async function openvoiceTTS(params: {
     formData.append('reference', refBlob, filename);
     formData.append('script', params.script);
     
-    if (params.language) {
-      formData.append('language', params.language);
+    // Force English language (no language selection)
+    formData.append('language', 'en-us');
+    
+    if (params.duration) {
+      formData.append('duration', params.duration.toString());
     }
     
     if (params.twinId) {
       formData.append('voice_id', params.twinId);
     }
     
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 300000); // 5 minute timeout
+    
     const res = await fetch(`${baseUrl}/clone-and-tts`, {
       method: 'POST',
       body: formData,
+      signal: controller.signal,
     });
+    
+    clearTimeout(timeoutId);
     
     if (!res.ok) {
       const errorText = await res.text();
@@ -63,6 +90,11 @@ export async function openvoiceTTS(params: {
     }
     
     const audioArrayBuffer = await res.arrayBuffer();
+    
+    if (audioArrayBuffer.byteLength === 0) {
+      throw new Error('Generated audio is empty');
+    }
+
     console.log('✅ Audio generated successfully, size:', audioArrayBuffer.byteLength, 'bytes');
     return Buffer.from(audioArrayBuffer);
   } catch (error: any) {
